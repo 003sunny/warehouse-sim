@@ -2,7 +2,11 @@
 
 A browser-based 3D warehouse bay. Drag racks, pallets, conveyors, crates, vehicles and other assets from the side panel into the scene, then switch physics on and watch them settle and collide.
 
-Built in a single HTML file with [three.js](https://threejs.org/) for rendering and [cannon-es](https://github.com/pmndrs/cannon-es) for rigid-body physics. Asset models load from an open GLB dataset.
+![Warehouse simulator](shots/app.png)
+
+Built in a single HTML file with [three.js](https://threejs.org/) for rendering and [cannon-es](https://github.com/pmndrs/cannon-es) for rigid-body physics.
+
+**Asset credit:** 3D models are NVIDIA SimReady assets, licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). They're loaded at runtime from a public GLB mirror and aren't stored in this repo.
 
 ## Open it
 
