@@ -6,7 +6,9 @@ Built in a single HTML file with [three.js](https://threejs.org/) for rendering 
 
 ## Open it
 
-Open `index.html` in a modern browser. Libraries load from a CDN, so you need an internet connection.
+**Live demo:** https://003sunny.github.io/warehouse-sim/
+
+Or open `index.html` in a modern browser. Libraries load from a CDN, so you need an internet connection.
 
 ## Controls
 
