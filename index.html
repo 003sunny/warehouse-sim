@@ -1,0 +1,730 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Warehouse Simulator</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Barlow:wght@400;500;600&display=swap">
+<style>
+  /* Layout: asset rail on the left, full-bleed 3D bay, floating tool dock */
+  :root {
+    --bg: #12141a; --surface: #1c1e26; --surface-2: #24262f; --surface-3: #2e3039;
+    --border: #363842; --text: #b0b3bc; --text-bright: #e2e4ea; --text-dim: #6b6e78;
+    --accent: #f0b429; --accent-dim: #a07818; --accent-glow: rgba(240,180,41,.15);
+    --danger: #e04040;
+    --font-display: 'Barlow Condensed', 'Arial Narrow', sans-serif;
+    --font-body: 'Barlow', 'Segoe UI', sans-serif;
+    color-scheme: dark;
+  }
+  html, body { height: 100%; margin: 0; }
+  [hidden] { display: none !important; }
+  body { background: var(--bg); color: var(--text); font-family: var(--font-body); font-size: 14px; overflow: hidden; }
+  #app { display: flex; height: 100%; position: relative; }
+
+  #sidebar { width: 272px; min-width: 272px; height: 100%; background: var(--surface); border-right: 1px solid var(--border);
+    display: flex; flex-direction: column; z-index: 5; transition: transform .25s ease; }
+  .sidebar-head { padding: 20px 16px 12px; border-bottom: 1px solid var(--border); }
+  .sidebar-head h1 { font-family: var(--font-display); font-weight: 700; font-size: 22px; letter-spacing: .04em;
+    text-transform: uppercase; color: var(--text-bright); margin: 0; }
+  .sidebar-head p { font-size: 11px; color: var(--text-dim); margin: 4px 0 0; letter-spacing: .06em; text-transform: uppercase; }
+  #asset-list { flex: 1; overflow-y: auto; padding: 8px 0; }
+  .cat-header { display: flex; align-items: center; gap: 8px; padding: 10px 16px 6px; cursor: pointer; user-select: none;
+    font-family: var(--font-display); font-weight: 600; font-size: 13px; letter-spacing: .06em; text-transform: uppercase; color: var(--text-dim); }
+  .cat-header:hover { color: var(--text); }
+  .cat-header .arrow { transition: transform .2s; font-size: 10px; }
+  .cat-header.open .arrow { transform: rotate(90deg); }
+  .cat-header .count { margin-left: auto; font-size: 11px; font-family: var(--font-body); }
+  .cat-items { display: none; padding: 2px 8px 6px; }
+  .cat-items.open { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .asset-btn { background: var(--surface-2); border: 1px solid var(--border); border-radius: 6px; padding: 4px; cursor: pointer;
+    text-align: center; color: inherit; font: inherit; transition: border-color .15s, background .15s; }
+  .asset-btn:hover { border-color: var(--accent-dim); background: var(--surface-3); }
+  .asset-btn:focus-visible, .tb-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .asset-btn.selected { border-color: var(--accent); background: var(--accent-glow); }
+  .asset-btn img { width: 100%; aspect-ratio: 1; object-fit: contain; border-radius: 4px; background: #0a0b0e; display: block; }
+  .asset-btn .label { font-size: 10px; color: var(--text-dim); margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  #viewport { flex: 1; position: relative; min-width: 0; }
+  #canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+
+  #hud { position: absolute; top: 12px; left: 12px; right: 12px; pointer-events: none; display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+  .hud-group { display: flex; gap: 8px; align-items: flex-start; flex-wrap: wrap; }
+  .hud-badge { pointer-events: auto; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 8px 14px;
+    font-size: 12px; display: flex; align-items: center; gap: 8px; font-variant-numeric: tabular-nums; }
+  .hud-badge.placement { background: var(--accent-glow); border-color: var(--accent); color: var(--accent); font-weight: 600; }
+  #inspect { flex-direction: column; align-items: flex-start; gap: 2px; max-width: 260px; }
+  #inspect b { color: var(--text-bright); font-weight: 600; word-break: break-all; }
+  #inspect span { color: var(--text-dim); }
+  #toggle-sidebar { pointer-events: auto; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; width: 36px; height: 36px;
+    display: none; align-items: center; justify-content: center; cursor: pointer; color: var(--text); font-size: 18px; }
+
+  #toolbar { position: absolute; bottom: 16px; left: 50%; transform: translateX(-50%); display: flex; gap: 4px; padding: 6px;
+    background: var(--surface); border: 1px solid var(--border); border-radius: 12px; z-index: 4; }
+  .tb-btn { background: var(--surface-2); border: 1px solid transparent; border-radius: 8px; padding: 8px 14px; color: var(--text);
+    font-family: var(--font-body); font-size: 12px; font-weight: 500; cursor: pointer; display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+  .tb-btn:hover { background: var(--surface-3); color: var(--text-bright); }
+  .tb-btn.active { background: var(--accent-glow); color: var(--accent); border-color: var(--accent-dim); }
+  .tb-btn.danger:hover { background: rgba(224,64,64,.12); color: var(--danger); }
+  .tb-btn kbd { font-family: var(--font-body); font-size: 10px; color: var(--text-dim); border: 1px solid var(--border); border-radius: 3px; padding: 0 4px; }
+
+  #help { position: absolute; bottom: 16px; right: 16px; font-size: 11px; color: var(--text-dim); text-align: right; line-height: 1.6; pointer-events: none; }
+
+  #load-toast { position: absolute; top: 64px; left: 50%; transform: translateX(-50%); background: var(--surface); border: 1px solid var(--border);
+    border-radius: 10px; padding: 10px 18px; display: none; align-items: center; gap: 10px; z-index: 6; font-size: 12px; }
+  #load-toast.show { display: flex; }
+  #load-toast.error { border-color: var(--danger); color: var(--danger); }
+  .spinner { width: 18px; height: 18px; border: 2px solid var(--border); border-top-color: var(--accent); border-radius: 50%; animation: spin .8s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 3s; } #sidebar { transition: none; } }
+
+  @media (max-width: 760px) {
+    #sidebar { position: absolute; left: 0; top: 0; transform: translateX(-100%); box-shadow: 4px 0 20px rgba(0,0,0,.4); }
+    #sidebar.open { transform: translateX(0); }
+    #toggle-sidebar { display: flex; }
+    .tb-btn .label-text, .tb-btn kbd, #help { display: none; }
+  }
+</style>
+</head>
+<body>
+<div id="app">
+  <aside id="sidebar">
+    <div class="sidebar-head">
+      <h1>Warehouse</h1>
+      <p>NVIDIA SimReady models &middot; CC BY 4.0</p>
+    </div>
+    <div id="asset-list"></div>
+  </aside>
+
+  <div id="viewport">
+    <canvas id="canvas"></canvas>
+    <div id="hud">
+      <div class="hud-group">
+        <button id="toggle-sidebar" aria-label="Show assets">&#9776;</button>
+        <div id="mode-badge" class="hud-badge placement" hidden>Click to place &middot; Esc to stop</div>
+        <div id="inspect" class="hud-badge" hidden></div>
+      </div>
+      <div class="hud-badge"><span id="obj-count">0</span>&nbsp;objects &middot; <span id="mass-total">0</span>&nbsp;kg</div>
+    </div>
+    <div id="load-toast"><div class="spinner"></div><span id="load-text">Loading model…</span></div>
+    <div id="toolbar">
+      <button class="tb-btn active" id="btn-physics"><span class="label-text">Physics</span><kbd>Space</kbd></button>
+      <button class="tb-btn" id="btn-joints"><span class="label-text">Operate parts</span><kbd>J</kbd></button>
+      <button class="tb-btn" id="btn-rotate"><span class="label-text">Rotate</span><kbd>R</kbd></button>
+      <button class="tb-btn" id="btn-delete"><span class="label-text">Delete</span><kbd>Del</kbd></button>
+      <button class="tb-btn danger" id="btn-clear"><span class="label-text">Clear all</span></button>
+    </div>
+    <div id="help">Drag to orbit &middot; Right-drag to pan &middot; Scroll to zoom<br>Click an object to select, drag it to move</div>
+  </div>
+</div>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.168.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.168.0/examples/jsm/",
+    "cannon-es": "https://cdn.jsdelivr.net/npm/cannon-es@0.20.0/dist/cannon-es.js"
+  }
+}
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import * as CANNON from 'cannon-es';
+
+const HF = 'https://huggingface.co/datasets/codepawl/simready-glb/resolve/main';
+
+const CATALOG = [
+  { name: 'Racks & Shelving', assets: [
+    ['rack_large_empty_a01', 'Empty Rack'], ['rack_large_empty_a02', 'Empty Rack B'], ['rack_long_empty_a01', 'Long Rack'],
+    ['rack_h3m_s01', 'Rack 3 m'], ['rack_h3m_s02', 'Rack 3 m B'], ['rack_f04', 'Small Rack'], ['rack_bulk_storage_a03', 'Bulk Storage'],
+    ['shelve_steel_heavyDuty_a06', 'Heavy Shelf'], ['storageSystem_rack_heavyDuty_f01', 'HD Storage'],
+    ['storage_shelf_basic_a01', 'Basic Shelf A'], ['storage_shelf_basic_b01', 'Basic Shelf B'],
+  ]},
+  { name: 'Pallets', assets: [
+    ['pallet_a01', 'Wood Pallet'], ['pallet_b01', 'Wood Pallet B'], ['pallet_assembly_a02', 'Loaded Pallet'],
+    ['pallet_assembly_b01', 'Loaded B'], ['pallet_assembly_red_a01', 'Red Load'], ['pallet_assembly_yellow_a01', 'Yellow Load'],
+    ['pallet_assembly_brown_e04', 'Brown Load'],
+  ]},
+  { name: 'Boxes', assets: [
+    ['box_cardboard_a01', 'Cardboard S'], ['box_cardboard_b01', 'Cardboard M'], ['box_cardboard_c01', 'Cardboard L'],
+    ['box_cardboard_large_a02', 'Large Box'], ['box_cardboard_open_a01', 'Open Box'], ['box_corrugated_brown_b04', 'Corrugated'],
+    ['box_cube_a01', 'Cube Box'], ['box_flat_a01', 'Flat Box'], ['box_long_a01', 'Long Box'],
+  ]},
+  { name: 'Crates', assets: [
+    ['crate_plywood_b01', 'Plywood Crate'], ['crate_plywood_b03', 'Plywood L'], ['crate_blue_a01', 'Blue Crate'],
+    ['crate_black_a02', 'Black Crate'], ['crate_red_a01', 'Red Crate'], ['crate_yellow_a01', 'Yellow Crate'],
+  ]},
+  { name: 'Drums & Bins', assets: [
+    ['drum_steel_a01', 'Steel Drum'], ['drum_steel_a02', 'Steel Drum B'], ['drum_plastic_blue_a01', 'Blue Drum'],
+    ['drum_plastic_blue_a04', 'Blue Drum L'], ['drum_fiber_a02', 'Fiber Drum'], ['bin_waste_a01', 'Waste Bin'],
+    ['bin_waste_b01', 'Waste Bin B'], ['tiltTruck_gray_a01', 'Tilt Truck'],
+  ]},
+  { name: 'Conveyors', assets: [
+    ['conveyor_belt_a02', 'Belt 02'], ['conveyor_belt_a05', 'Belt 05'], ['conveyor_belt_a08', 'Belt 08'], ['conveyor_belt_a35', 'Belt 35'],
+  ]},
+  { name: 'Vehicles', assets: [
+    ['vehicle_forklift_blue_a01', 'Forklift Blue'], ['vehicle_forklift_orange_a01', 'Forklift Orange'],
+    ['vehicle_forklift_red_b01', 'Forklift Red'], ['palletJack_heavyDuty_a01', 'Pallet Jack'],
+    ['handTruck_convertible_aluminum_a02', 'Hand Truck'],
+  ]},
+  { name: 'Barriers & Safety', assets: [
+    ['barrier_fence_metal_a02', 'Metal Fence'], ['barrier_fence_metal_a03', 'Metal Fence B'], ['barrier_gate_safety_a02', 'Safety Gate'],
+    ['barrier_gate_safetyDock_a02', 'Dock Gate'], ['barrier_wall_plastic_orange_a03', 'Orange Wall'],
+    ['tools_fireExtinguisher_CO2_a01', 'CO₂ Extinguisher'], ['tools_fireExtinguisher_powder_a01', 'Powder Extinguisher'],
+  ]},
+  { name: 'Equipment', assets: [
+    ['equipment_liftTable_scissorMobile_a01', 'Scissor Lift'], ['equipment_rolling_tool_cabinet_a01', 'Tool Cabinet'],
+    ['equipment_utility_cart_e01', 'Utility Cart'], ['equipment_storage_bin_cart_b01', 'Bin Cart'],
+    ['scaffold_rolling_steel_a01', 'Scaffold'], ['ladder_step_aluminium_b02', 'Step Ladder'],
+    ['ladder_rolling_yellow_a02', 'Rolling Ladder'], ['ramp_long_a01', 'Loading Ramp'],
+  ]},
+];
+const LABELS = Object.fromEntries(CATALOG.flatMap((c) => c.assets));
+
+// Starter layout: [asset, x, z, rotationY]
+const STARTER = [
+  ['rack_large_empty_a01', -10, -14, 0], ['rack_large_empty_a01', -4, -14, 0], ['rack_large_empty_a02', 2, -14, 0],
+  ['pallet_assembly_a02', -8, -6, 0], ['pallet_assembly_red_a01', -5, -6, 0], ['pallet_a01', -2, -6, 0],
+  ['vehicle_forklift_orange_a01', 4, -4, -Math.PI / 2],
+  ['drum_steel_a01', 10, -12, 0], ['drum_steel_a02', 11, -12, 0], ['drum_plastic_blue_a01', 10.5, -10.8, 0],
+  ['box_cardboard_b01', -2, -5.6, 0],
+  ['barrier_fence_metal_a02', 8, 4, 0], ['tools_fireExtinguisher_CO2_a01', -24, 2, 0],
+];
+
+const FLOOR_W = 50, FLOOR_D = 40, WALL_H = 10;
+const DEFAULT_MASS = 20;
+
+let scene, camera, renderer, controls, world, floorMesh, ghost, selBox;
+const placed = [];
+const modelCache = new Map();
+const raycaster = new THREE.Raycaster();
+const pointer = new THREE.Vector2();
+const dragPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+let selectedAsset = null, selected = null, physicsOn = true, jointMode = false;
+let drag = null, pending = 0;
+const animatingJoints = [];
+
+const loader = new GLTFLoader();
+loader.setMeshoptDecoder(MeshoptDecoder);
+
+/* ── Setup ── */
+
+function init() {
+  const canvas = document.getElementById('canvas');
+  renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+
+  scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x0d0e12);
+  scene.fog = new THREE.Fog(0x0d0e12, 45, 90);
+
+  camera = new THREE.PerspectiveCamera(55, 1, 0.05, 200);
+  camera.position.set(9, 6, 6);
+  controls = new OrbitControls(camera, canvas);
+  controls.target.set(-2, 0.5, -8);
+  controls.enableDamping = true;
+  controls.maxPolarAngle = Math.PI * 0.48;
+  controls.minDistance = 1.5;
+  controls.maxDistance = 30;
+
+  world = new CANNON.World({ gravity: new CANNON.Vec3(0, -9.82, 0) });
+  world.broadphase = new CANNON.SAPBroadphase(world);
+  world.allowSleep = true;
+  world.defaultContactMaterial.friction = 0.6;
+  world.defaultContactMaterial.restitution = 0.05;
+
+  buildWarehouse();
+  buildLights();
+  buildHelpers();
+  buildUI();
+
+  canvas.addEventListener('pointermove', onPointerMove);
+  canvas.addEventListener('pointerdown', onPointerDown);
+  window.addEventListener('pointerup', onPointerUp);
+  window.addEventListener('keydown', onKey);
+  new ResizeObserver(resize).observe(canvas);
+  resize();
+
+  renderer.setAnimationLoop(tick);
+  loadStarter();
+}
+
+function resize() {
+  const c = renderer.domElement;
+  renderer.setSize(c.clientWidth, c.clientHeight, false);
+  camera.aspect = c.clientWidth / Math.max(c.clientHeight, 1);
+  camera.updateProjectionMatrix();
+}
+
+function buildWarehouse() {
+  const tex = makeFloorTexture();
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(FLOOR_W / 5, FLOOR_D / 5);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  floorMesh = new THREE.Mesh(
+    new THREE.PlaneGeometry(FLOOR_W, FLOOR_D),
+    new THREE.MeshStandardMaterial({ map: tex, roughness: 0.85, metalness: 0.05 })
+  );
+  floorMesh.rotation.x = -Math.PI / 2;
+  floorMesh.receiveShadow = true;
+  scene.add(floorMesh);
+
+  const ground = new CANNON.Body({ type: CANNON.Body.STATIC, shape: new CANNON.Plane() });
+  ground.quaternion.setFromEuler(-Math.PI / 2, 0, 0);
+  world.addBody(ground);
+
+  const wallMat = new THREE.MeshStandardMaterial({ color: 0x3a3d44, roughness: 0.7, metalness: 0.3 });
+  const t = 0.3;
+  addStatic(FLOOR_W, WALL_H, t, 0, WALL_H / 2, -FLOOR_D / 2, wallMat);
+  addStatic(t, WALL_H, FLOOR_D, -FLOOR_W / 2, WALL_H / 2, 0, wallMat);
+  addStatic(t, WALL_H, FLOOR_D, FLOOR_W / 2, WALL_H / 2, 0, wallMat);
+  // Invisible front wall keeps objects inside the bay.
+  addStatic(FLOOR_W, WALL_H, t, 0, WALL_H / 2, FLOOR_D / 2, null);
+
+  const colMat = new THREE.MeshStandardMaterial({ color: 0x5a5d66, roughness: 0.5, metalness: 0.5 });
+  for (let x = -20; x <= 20; x += 10) for (const z of [-8, 8]) addStatic(0.4, WALL_H, 0.4, x, WALL_H / 2, z, colMat);
+
+  const beamMat = new THREE.MeshStandardMaterial({ color: 0x4a4d55, roughness: 0.6, metalness: 0.4 });
+  for (let z = -17.5; z <= 17.5; z += 5) {
+    const beam = new THREE.Mesh(new THREE.BoxGeometry(FLOOR_W, 0.4, 0.25), beamMat);
+    beam.position.set(0, WALL_H - 0.2, z);
+    scene.add(beam);
+  }
+
+  // Yellow aisle lines either side of the centre aisle.
+  const lineMat = new THREE.MeshBasicMaterial({ color: 0xd4a520 });
+  for (const z of [-1.5, 1.5]) {
+    const line = new THREE.Mesh(new THREE.PlaneGeometry(FLOOR_W - 2, 0.1), lineMat);
+    line.rotation.x = -Math.PI / 2;
+    line.position.set(0, 0.004, z);
+    scene.add(line);
+  }
+}
+
+function addStatic(w, h, d, x, y, z, mat) {
+  if (mat) {
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+    mesh.position.set(x, y, z);
+    mesh.castShadow = mesh.receiveShadow = true;
+    scene.add(mesh);
+  }
+  const body = new CANNON.Body({ type: CANNON.Body.STATIC, shape: new CANNON.Box(new CANNON.Vec3(w / 2, h / 2, d / 2)) });
+  body.position.set(x, y, z);
+  world.addBody(body);
+}
+
+function makeFloorTexture() {
+  const c = document.createElement('canvas');
+  c.width = c.height = 256;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#7a7d82';
+  ctx.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 6000; i++) {
+    const v = 105 + Math.random() * 35;
+    ctx.fillStyle = `rgb(${v},${v},${v + 3})`;
+    ctx.fillRect(Math.random() * 256, Math.random() * 256, 1 + Math.random() * 2, 1 + Math.random() * 2);
+  }
+  ctx.strokeStyle = '#5a5c60';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(0, 0, 256, 256);
+  return new THREE.CanvasTexture(c);
+}
+
+function buildLights() {
+  scene.add(new THREE.HemisphereLight(0xc0d0e8, 0x404048, 0.9));
+  const sun = new THREE.DirectionalLight(0xfff4e0, 1.6);
+  sun.position.set(12, 20, 10);
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(2048, 2048);
+  Object.assign(sun.shadow.camera, { left: -28, right: 28, top: 24, bottom: -24, far: 60 });
+  sun.shadow.bias = -0.0005;
+  scene.add(sun);
+
+  const fixture = new THREE.BoxGeometry(2, 0.06, 0.3);
+  const glow = new THREE.MeshBasicMaterial({ color: 0xeee8d5 });
+  for (let x = -15; x <= 15; x += 10) for (let z = -12; z <= 12; z += 8) {
+    const m = new THREE.Mesh(fixture, glow);
+    m.position.set(x, WALL_H - 0.45, z);
+    scene.add(m);
+    const p = new THREE.PointLight(0xfff0d8, 8, 18, 1.5);
+    p.position.set(x, WALL_H - 0.7, z);
+    scene.add(p);
+  }
+}
+
+function buildHelpers() {
+  ghost = new THREE.Mesh(
+    new THREE.RingGeometry(0.4, 0.55, 40),
+    new THREE.MeshBasicMaterial({ color: 0xf0b429, transparent: true, opacity: 0.7, side: THREE.DoubleSide, depthTest: false })
+  );
+  ghost.rotation.x = -Math.PI / 2;
+  ghost.visible = false;
+  ghost.renderOrder = 10;
+  scene.add(ghost);
+
+  selBox = new THREE.Box3Helper(new THREE.Box3(), 0xf0b429);
+  selBox.visible = false;
+  scene.add(selBox);
+}
+
+/* ── Models ── */
+
+function fetchModel(id) {
+  if (!modelCache.has(id)) {
+    modelCache.set(id, new Promise((resolve, reject) => {
+      loader.load(`${HF}/glb/${id}.glb`, (g) => resolve(g.scene), undefined, reject);
+    }));
+  }
+  return modelCache.get(id);
+}
+
+// Every placed object is a pivot group centred on its bounding box, so the
+// physics body (a box at the same centre) maps 1:1 onto the group transform.
+async function placeAsset(id, x, z, { rotY = 0, dropFrom = 0.4, baseY = 0 } = {}) {
+  setLoading(+1, LABELS[id] || id);
+  let src;
+  try {
+    src = await fetchModel(id);
+  } catch (err) {
+    modelCache.delete(id);
+    setLoading(-1);
+    showError(`Could not load ${LABELS[id] || id}. Check your connection and try again.`);
+    console.warn(id, err);
+    return null;
+  }
+  setLoading(-1);
+
+  const model = src.clone(true);
+  const jointParts = [];
+  let mass = 0;
+  model.traverse((c) => {
+    if (c.isMesh) { c.castShadow = true; c.receiveShadow = true; }
+    if (typeof c.userData?.mass === 'number') mass += c.userData.mass;
+    if (c.userData?.joints?.length) jointParts.push({ part: c, joint: c.userData.joints[0], value: 0, dir: 1, rest: { p: c.position.clone(), q: c.quaternion.clone() } });
+  });
+  if (!(mass > 0)) mass = DEFAULT_MASS;
+
+  const box = new THREE.Box3().setFromObject(model);
+  const size = box.getSize(new THREE.Vector3());
+  const center = box.getCenter(new THREE.Vector3());
+  model.position.sub(center);
+
+  const pivot = new THREE.Group();
+  pivot.add(model);
+  pivot.rotation.y = rotY;
+  pivot.position.set(x, baseY + size.y / 2 + dropFrom, z);
+  scene.add(pivot);
+
+  const half = new CANNON.Vec3(Math.max(size.x / 2, 0.02), Math.max(size.y / 2, 0.02), Math.max(size.z / 2, 0.02));
+  const body = new CANNON.Body({
+    mass: physicsOn ? mass : 0,
+    shape: new CANNON.Box(half),
+    linearDamping: 0.2,
+    angularDamping: 0.4,
+    sleepSpeedLimit: 0.05,
+  });
+  body.position.set(pivot.position.x, pivot.position.y, pivot.position.z);
+  body.quaternion.setFromEuler(0, rotY, 0);
+  world.addBody(body);
+
+  const entry = { id, pivot, model, body, size, mass, jointParts };
+  placed.push(entry);
+  updateStats();
+  return entry;
+}
+
+async function loadStarter() {
+  await Promise.all(STARTER.map(([id, x, z, r]) => placeAsset(id, x, z, { rotY: r, dropFrom: 0.02 })));
+}
+
+/* ── Joints ── */
+
+function operateJoints(entry) {
+  if (!entry.jointParts.length) {
+    showError(`${LABELS[entry.id] || entry.id} has no moving parts.`);
+    return;
+  }
+  for (const jp of entry.jointParts) {
+    const { min = 0, max = 0 } = jp.joint;
+    const target = jp.dir > 0 ? max : min;
+    jp.dir *= -1;
+    animatingJoints.push({ jp, from: jp.value, to: target, t: 0 });
+  }
+}
+
+function setJointValue(jp, value) {
+  const { type, pivot = [0, 0, 0], axis = [0, 1, 0] } = jp.joint;
+  const part = jp.part;
+  part.position.copy(jp.rest.p);
+  part.quaternion.copy(jp.rest.q);
+  const dir = new THREE.Vector3(...axis).normalize();
+  if (type === 'prismatic') {
+    part.position.addScaledVector(dir, value);
+  } else if (type === 'revolute') {
+    const turn = new THREE.Quaternion().setFromAxisAngle(dir, THREE.MathUtils.degToRad(value));
+    const c = new THREE.Vector3(...pivot);
+    part.position.sub(c).applyQuaternion(turn).add(c);
+    part.quaternion.premultiply(turn);
+  }
+  jp.value = value;
+}
+
+function stepJoints(dt) {
+  for (let i = animatingJoints.length - 1; i >= 0; i--) {
+    const a = animatingJoints[i];
+    a.t = Math.min(1, a.t + dt / 0.8);
+    const e = a.t < 0.5 ? 2 * a.t * a.t : 1 - (-2 * a.t + 2) ** 2 / 2;
+    setJointValue(a.jp, a.from + (a.to - a.from) * e);
+    if (a.t >= 1) animatingJoints.splice(i, 1);
+  }
+}
+
+/* ── Interaction ── */
+
+function setPointer(e) {
+  const r = renderer.domElement.getBoundingClientRect();
+  pointer.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+  raycaster.setFromCamera(pointer, camera);
+}
+
+function pickEntry() {
+  const hits = raycaster.intersectObjects(placed.map((p) => p.pivot), true);
+  if (!hits.length) return null;
+  let o = hits[0].object;
+  while (o && !placed.some((p) => p.pivot === o)) o = o.parent;
+  return { entry: placed.find((p) => p.pivot === o), point: hits[0].point };
+}
+
+function placementPoint() {
+  const hit = pickEntry();
+  if (hit) {
+    const top = hit.entry.body.position.y + hit.entry.size.y / 2;
+    return { x: hit.point.x, z: hit.point.z, baseY: top };
+  }
+  const f = raycaster.intersectObject(floorMesh);
+  return f.length ? { x: f[0].point.x, z: f[0].point.z, baseY: 0 } : null;
+}
+
+function onPointerMove(e) {
+  setPointer(e);
+  if (drag) {
+    const p = new THREE.Vector3();
+    if (raycaster.ray.intersectPlane(dragPlane, p)) {
+      const b = drag.entry.body;
+      const lim = (v, m) => Math.max(-m, Math.min(m, v));
+      b.position.x = lim(p.x + drag.offset.x, FLOOR_W / 2 - 0.5);
+      b.position.z = lim(p.z + drag.offset.z, FLOOR_D / 2 - 0.5);
+      b.velocity.set(0, 0, 0);
+      b.angularVelocity.set(0, 0, 0);
+    }
+    return;
+  }
+  if (!selectedAsset) { ghost.visible = false; return; }
+  const pt = placementPoint();
+  ghost.visible = !!pt;
+  if (pt) ghost.position.set(pt.x, pt.baseY + 0.01, pt.z);
+}
+
+function onPointerDown(e) {
+  if (e.button !== 0) return;
+  setPointer(e);
+
+  if (selectedAsset) {
+    const pt = placementPoint();
+    if (pt) placeAsset(selectedAsset, pt.x, pt.z, { baseY: pt.baseY });
+    return;
+  }
+
+  const hit = pickEntry();
+  if (!hit) { select(null); return; }
+  if (jointMode) { select(hit.entry); operateJoints(hit.entry); return; }
+
+  select(hit.entry);
+  // Lift and drag on a horizontal plane at the object's centre height.
+  const b = hit.entry.body;
+  b.position.y += 0.05;
+  dragPlane.constant = -b.position.y;
+  const p = new THREE.Vector3();
+  raycaster.ray.intersectPlane(dragPlane, p);
+  drag = { entry: hit.entry, offset: new THREE.Vector3(b.position.x - p.x, 0, b.position.z - p.z), y: b.position.y, type: b.type };
+  b.type = CANNON.Body.KINEMATIC;
+  b.updateMassProperties();
+  controls.enabled = false;
+}
+
+function onPointerUp() {
+  if (!drag) return;
+  const b = drag.entry.body;
+  b.type = physicsOn ? CANNON.Body.DYNAMIC : CANNON.Body.STATIC;
+  b.mass = physicsOn ? drag.entry.mass : 0;
+  b.updateMassProperties();
+  b.velocity.set(0, 0, 0);
+  b.wakeUp();
+  drag = null;
+  controls.enabled = true;
+}
+
+function select(entry) {
+  selected = entry;
+  selBox.visible = !!entry;
+  const panel = document.getElementById('inspect');
+  panel.hidden = !entry;
+  if (!entry) return;
+  const s = entry.size;
+  panel.innerHTML = `<b>${LABELS[entry.id] || entry.id}</b>` +
+    `<span>${entry.id}</span>` +
+    `<span>${s.x.toFixed(2)} × ${s.y.toFixed(2)} × ${s.z.toFixed(2)} m · ${entry.mass.toFixed(1)} kg</span>` +
+    `<span>${entry.jointParts.length ? entry.jointParts.length + ' moving part' + (entry.jointParts.length > 1 ? 's' : '') + ' · press J then click' : 'No moving parts'}</span>`;
+}
+
+function rotateSelected() {
+  if (!selected) return;
+  const q = new CANNON.Quaternion().setFromEuler(0, Math.PI / 2, 0);
+  selected.body.quaternion = q.mult(selected.body.quaternion);
+  selected.body.position.y += 0.05;
+  selected.body.wakeUp();
+}
+
+function removeEntry(entry) {
+  scene.remove(entry.pivot);
+  world.removeBody(entry.body);
+  placed.splice(placed.indexOf(entry), 1);
+}
+
+function deleteSelected() {
+  if (!selected) return;
+  removeEntry(selected);
+  select(null);
+  updateStats();
+}
+
+function clearAll() {
+  [...placed].forEach(removeEntry);
+  select(null);
+  updateStats();
+}
+
+function onKey(e) {
+  if (e.target.closest('input, textarea')) return;
+  if (e.key === 'Delete' || e.key === 'Backspace') { deleteSelected(); e.preventDefault(); }
+  else if (e.key === 'Escape') { selectAsset(null); select(null); }
+  else if (e.key === ' ') { togglePhysics(); e.preventDefault(); }
+  else if (e.key === 'j' || e.key === 'J') toggleJointMode();
+  else if (e.key === 'r' || e.key === 'R') rotateSelected();
+}
+
+/* ── UI ── */
+
+function buildUI() {
+  const list = document.getElementById('asset-list');
+  CATALOG.forEach((cat, i) => {
+    const hdr = document.createElement('div');
+    hdr.className = 'cat-header' + (i < 2 ? ' open' : '');
+    hdr.innerHTML = `<span class="arrow">&#9654;</span>${cat.name}<span class="count">${cat.assets.length}</span>`;
+    const items = document.createElement('div');
+    items.className = 'cat-items' + (i < 2 ? ' open' : '');
+    for (const [id, label] of cat.assets) {
+      const btn = document.createElement('button');
+      btn.className = 'asset-btn';
+      btn.dataset.id = id;
+      btn.title = id;
+      btn.innerHTML = `<img src="${HF}/thumbs/${id}.webp" alt="" loading="lazy"><div class="label">${label}</div>`;
+      btn.addEventListener('click', () => {
+        selectAsset(selectedAsset === id ? null : id);
+        document.getElementById('sidebar').classList.remove('open');
+      });
+      items.appendChild(btn);
+    }
+    hdr.addEventListener('click', () => { hdr.classList.toggle('open'); items.classList.toggle('open'); });
+    list.append(hdr, items);
+  });
+
+  document.getElementById('btn-physics').addEventListener('click', togglePhysics);
+  document.getElementById('btn-joints').addEventListener('click', toggleJointMode);
+  document.getElementById('btn-rotate').addEventListener('click', rotateSelected);
+  document.getElementById('btn-delete').addEventListener('click', deleteSelected);
+  document.getElementById('btn-clear').addEventListener('click', clearAll);
+  document.getElementById('toggle-sidebar').addEventListener('click', () => document.getElementById('sidebar').classList.toggle('open'));
+}
+
+function selectAsset(id) {
+  selectedAsset = id;
+  document.querySelectorAll('.asset-btn').forEach((b) => b.classList.toggle('selected', b.dataset.id === id));
+  document.getElementById('mode-badge').hidden = !id;
+  ghost.visible = false;
+  if (id) { select(null); if (jointMode) toggleJointMode(); }
+}
+
+function togglePhysics() {
+  physicsOn = !physicsOn;
+  document.getElementById('btn-physics').classList.toggle('active', physicsOn);
+  for (const p of placed) {
+    p.body.type = physicsOn ? CANNON.Body.DYNAMIC : CANNON.Body.STATIC;
+    p.body.mass = physicsOn ? p.mass : 0;
+    p.body.velocity.set(0, 0, 0);
+    p.body.angularVelocity.set(0, 0, 0);
+    p.body.updateMassProperties();
+    p.body.wakeUp();
+  }
+}
+
+function toggleJointMode() {
+  jointMode = !jointMode;
+  document.getElementById('btn-joints').classList.toggle('active', jointMode);
+  if (jointMode) selectAsset(null);
+}
+
+function updateStats() {
+  document.getElementById('obj-count').textContent = placed.length;
+  document.getElementById('mass-total').textContent = Math.round(placed.reduce((s, p) => s + p.mass, 0)).toLocaleString();
+}
+
+function setLoading(delta, name) {
+  pending += delta;
+  const t = document.getElementById('load-toast');
+  t.classList.remove('error');
+  t.querySelector('.spinner').hidden = false;
+  if (name) document.getElementById('load-text').textContent = pending > 1 ? `Loading ${pending} models…` : `Loading ${name}…`;
+  t.classList.toggle('show', pending > 0);
+}
+
+let errTimer;
+function showError(msg) {
+  const t = document.getElementById('load-toast');
+  t.querySelector('.spinner').hidden = true;
+  document.getElementById('load-text').textContent = msg;
+  t.classList.add('show', 'error');
+  clearTimeout(errTimer);
+  errTimer = setTimeout(() => { if (pending === 0) t.classList.remove('show', 'error'); }, 3000);
+}
+
+/* ── Loop ── */
+
+const clock = new THREE.Clock();
+function tick() {
+  const dt = Math.min(clock.getDelta(), 0.05);
+  if (physicsOn || drag) world.step(1 / 60, dt, 4);
+  for (const p of placed) {
+    p.pivot.position.copy(p.body.position);
+    p.pivot.quaternion.copy(p.body.quaternion);
+    if (p.body.position.y < -5) { p.body.position.set(0, 3, 0); p.body.velocity.set(0, 0, 0); }
+  }
+  stepJoints(dt);
+  if (selected) selBox.box.setFromObject(selected.pivot);
+  controls.update();
+  // Keep the camera under the roof beams.
+  if (camera.position.y > WALL_H - 1) camera.position.y = WALL_H - 1;
+  renderer.render(scene, camera);
+}
+
+init();
+</script>
+</body>
+</html>
